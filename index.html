@@ -247,8 +247,10 @@ function buildLines(P,grouped){
   const rows=(P.rows||[]).map((r,i)=>[r,r.ord!=null?r.ord:i+1e6]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]).filter(r=>r.cat&&r.cat!=='skip'&&L[r.cat]);
   if(!grouped){rows.forEach(r=>L[r.cat].push({sup:r.sup,svc:r.svc,date:r.date||'',excl:+r.excl||0,incl:+r.incl||0,note:r.note||'',ids:[r.id]}));return L}
   const m=new Map();
-  rows.forEach(r=>{const k=r.cat+'§'+gkey(r);if(!m.has(k)){const o={sup:r.sup,svc:r.svc,date:'',excl:0,incl:0,n:0,notes:[],ids:[]};m.set(k,o);L[r.cat].push(o)}const o=m.get(k);o.excl+=+r.excl||0;o.incl+=+r.incl||0;o.n++;o.ids.push(r.id);if(r.date&&r.date>o.date)o.date=r.date;if(r.note)o.notes.push(r.note)});
-  for(const k in L)L[k].forEach(o=>{o.note=(o.n>1?`מאוחד מ-${o.n} שורות`:'')+(o.notes.length?(o.n>1?'; ':'')+o.notes.join('; '):'')});
+  const sk=x=>normName(x).replace(/\s+/g,'');
+  rows.forEach(r=>{const k=r.cat+'§'+(sk(r.sup)||('#'+r.id));if(!m.has(k)){const o={sup:r.sup,svc:'',svcs:[],date:'',excl:0,incl:0,n:0,notes:[],ids:[]};m.set(k,o);L[r.cat].push(o)}const o=m.get(k);o.excl+=+r.excl||0;o.incl+=+r.incl||0;o.n++;o.ids.push(r.id);
+    const sv=String(r.svc||'').trim();if(sv&&!o.svcs.includes(sv))o.svcs.push(sv);if(r.date&&r.date>o.date)o.date=r.date;if(r.note)o.notes.push(r.note)});
+  for(const k in L)L[k].forEach(o=>{o.svc=o.svcs.length>3?o.svcs.slice(0,3).join(', ')+' ועוד':o.svcs.join(', ');o.note=(o.n>1?`סכום של ${o.n} חשבונות`:'')+(o.notes.length?(o.n>1?'; ':'')+o.notes.join('; '):'')});
   return L;
 }
 function buildWB(ExcelJS,P,opt){
@@ -259,7 +261,7 @@ function buildWB(ExcelJS,P,opt){
   const FN='David',thin={style:'thin',color:{argb:'FF8C969F'}},box={top:thin,left:thin,bottom:thin,right:thin};
   const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
   const C=(a,v,s)=>{const c=ws.getCell(a);c.value=v;c.font={name:FN,size:13,...(s&&s.font||{})};c.alignment={vertical:'middle',horizontal:(s&&s.h)||'right',wrapText:true,readingOrder:'rtl'};if(s&&s.fill)c.fill=fill(s.fill);if(s&&s.fmt)c.numFmt=s.fmt;if(!(s&&s.nob))c.border=box;return c};
-  const NUM='#,##0',PCT='0.00%',HEAD='FFDDEBF7',SEC='FFDDEBF7',TOT='FFFCE4D6',BIG='FFB4C6E7',ROW='FFF2F2F2';
+  const NUM='#,##0',PCT='0.00%',HEAD='FFDCE6F1',SEC='FFDCE6F1',TOT='FFFDE9D9',TOT2='FFFBD4B4',BIG='FFB8CCE4',ROW='FFF2F2F2',BLUE='FF0070C0';
   const paint=(row,c1,c2,f)=>{for(let c=c1.charCodeAt(0);c<=c2.charCodeAt(0);c++){const x=ws.getCell(String.fromCharCode(c)+row);x.fill=fill(f)}};
   const L=buildLines(P,opt.grouped!==false);
   const upd=new Date(P.updatedAt||Date.now());
@@ -285,7 +287,7 @@ function buildWB(ExcelJS,P,opt){
     secTitle(title);
     const lines=L[k].length?L[k]:[{sup:'—',svc:'',excl:0,incl:0,note:'אין שורות בפרק'}];
     const s0=r;let se=0,si=0;
-    lines.forEach((l,i)=>{C(`C${r}`,`${no}.${i+1}`,{h:'center'});C(`D${r}`,l.sup||'');C(`E${r}`,l.svc||'');C(`F${r}`,flab);
+    lines.forEach((l,i)=>{C(`C${r}`,`${no}.${i+1}`,{h:'center',font:{bold:true}});C(`D${r}`,l.sup||'');C(`E${r}`,l.svc||'');C(`F${r}`,flab);
       C(`G${r}`,Math.round((+l.excl||0)*100)/100,{fmt:NUM,h:'center'});C(`H${r}`,Math.round((+l.incl||0)*100)/100,{fmt:NUM,h:'center'});
       C(`I${r}`,null,{fmt:PCT,h:'center'});C(`J${r}`,null,{fmt:PCT,h:'center'});C(`K${r}`,l.note||'');
       {const m=String(l.date||'').match(/^(\d{4})-(\d{2})-(\d{2})/);C(`L${r}`,m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3])):'',{fmt:'dd/mm/yyyy',h:'center'})}
@@ -315,39 +317,48 @@ function buildWB(ExcelJS,P,opt){
   const pctF=(row,v)=>{ws.getCell(`I${row}`).value={formula:`IFERROR(H${row}/$H$${pr},0)`,result:totI?v/totI:0};ws.getCell(`J${row}`).value={formula:`IFERROR(H${row}/$H$${xr},0)`,result:sums.exec.i?v/sums.exec.i:0}};
   pctCells.forEach(([row,v])=>pctF(row,v));
   secDef.forEach(([k])=>{const t=T[k];ws.getCell(`I${t.row}`).value={formula:`SUM(I${t.s0}:I${t.s1})`,result:totI?sums[k].i/totI:0};ws.getCell(`J${t.row}`).value={formula:`SUM(J${t.s0}:J${t.s1})`,result:sums.exec.i?sums[k].i/sums.exec.i:0}});
-  r++;secTitle('ריכוז נתונים');
-  const sm=[['סה"כ עלויות ביצוע (COST)',xr,sums.exec],['סה"כ עלויות תכנון',T.plan.row,sums.plan],['סה"כ עלויות ניהול ופיקוח',T.mgmt.row,sums.mgmt],['סה"כ עמלת חברה עירונית',T.fee.row,sums.fee],['סה"כ אגרות, היטלים, מעבדות, מכון בקרה וכד\'',T.levy.row,sums.levy],['סה"כ תקורות (תכנון, ניהול, פיקוח, אגרות, היטלים ועמלה)',ovR,{e:ovE,i:ovI}],['סה"כ עלות הפרויקט (PRICE)',prR,{e:totE,i:totI}]];
-  const z0=r;
-  sm.forEach(([t,src,v],i)=>{const last=i===sm.length-1;const st=last?{font:{bold:true},fill:BIG}:{font:{bold:true},fill:TOT};
+  const heading=t=>{r++;ws.mergeCells(`A${r}:L${r}`);C(`A${r}`,t,{font:{bold:true,size:15},h:'center',nob:true});ws.getRow(r).height=30;r+=2};
+  heading('ריכוז נתונים');
+  const sm=[['סה"כ  עלויות ביצוע (COST)',xr,sums.exec,TOT2],['סה"כ עלויות תכנון',T.plan.row,sums.plan,TOT],['סה"כ עלויות ניהול ופיקוח',T.mgmt.row,sums.mgmt,TOT],['סה"כ עמלת חברה עירונית',T.fee.row,sums.fee,TOT],['סה"כ אגרות, היטלים, מעבדות, מכון בקרה וכד\'',T.levy.row,sums.levy,TOT],['סה"כ תקורות (תכנון, ניהול, פיקוח, אגרות, היטלים ועמלה)',ovR,{e:ovE,i:ovI},TOT2]];
+  const z0=r;let r71=0,r76=0;
+  sm.forEach(([t,src,v,fc],i)=>{const st={font:{bold:true},fill:fc};if(i===0)r71=r;if(i===5)r76=r;
     C(`C${r}`,'7.'+(i+1),{h:'center',...st});ws.mergeCells(`D${r}:F${r}`);C(`D${r}`,t,st);
     C(`G${r}`,{formula:`G${src}`,result:v.e},{fmt:NUM,h:'center',...st});C(`H${r}`,{formula:`H${src}`,result:v.i},{fmt:NUM,h:'center',...st});
     C(`I${r}`,{formula:`I${src}`,result:totI?v.i/totI:0},{fmt:PCT,h:'center',...st});C(`J${r}`,{formula:`J${src}`,result:sums.exec.i?v.i/sums.exec.i:0},{fmt:PCT,h:'center',...st});C(`K${r}`,'',st);C(`L${r}`,'',st);ws.getRow(r).height=30;r++});
-  ws.mergeCells(`A${z0}:A${r-1}`);C(`A${z0}`,7,{h:'center',font:{bold:true},fill:TOT});ws.mergeCells(`B${z0}:B${r-1}`);C(`B${z0}`,'ריכוז נתונים',{h:'center',font:{bold:true},fill:TOT});
-  r++;secTitle('ניתוח נתונים - עלות מ"ר בניה');
-  const h1=r;
+  ws.mergeCells(`A${z0}:A${r-1}`);C(`A${z0}`,7,{h:'center',font:{bold:true},fill:TOT2});ws.mergeCells(`B${z0}:B${r-1}`);C(`B${z0}`,'ריכוז נתונים',{h:'center',font:{bold:true},fill:TOT2});
+  {const st={font:{bold:true},fill:BIG};ws.mergeCells(`A${r}:F${r}`);C(`A${r}`,'סה"כ עלות הפרויקט (PRICE)',st);
+   C(`G${r}`,{formula:`G${r71}+G${r76}`,result:totE},{fmt:NUM,h:'center',...st});C(`H${r}`,{formula:`H${r71}+H${r76}`,result:totI},{fmt:NUM,h:'center',...st});
+   C(`I${r}`,{formula:`I${r76}+I${r71}`,result:totI?1:0},{fmt:PCT,h:'center',...st});C(`J${r}`,{formula:`J${r76}+J${r71}`,result:sums.exec.i?totI/sums.exec.i:0},{fmt:PCT,h:'center',...st});C(`K${r}`,'',st);C(`L${r}`,'',st);ws.getRow(r).height=30;r++}
+  heading('ניתוח נתונים - עלות מ"ר בניה');
+  const hb={font:{bold:true},h:'center'};
   ['A','B','C'].forEach(c=>ws.mergeCells(`${c}${r}:${c}${r+1}`));ws.mergeCells(`D${r}:F${r+1}`);
-  C(`A${r}`,'מס"ד',{font:{bold:true},fill:HEAD,h:'center'});C(`B${r}`,'פרק',{font:{bold:true},fill:HEAD,h:'center'});C(`C${r}`,'מס"ד שניוני',{font:{bold:true},fill:HEAD,h:'center'});C(`D${r}`,'תאור',{font:{bold:true},fill:HEAD,h:'center'});
-  ws.mergeCells(`G${r}:H${r}`);C(`G${r}`,'עלות פרויקטלית (PRICE)',{font:{bold:true},fill:HEAD,h:'center'});ws.mergeCells(`I${r}:J${r}`);C(`I${r}`,'עלות קבלנית (COST)',{font:{bold:true},fill:HEAD,h:'center'});
-  ws.mergeCells(`K${r}:K${r+1}`);C(`K${r}`,'הערות',{font:{bold:true},fill:HEAD,h:'center'});r++;
-  ['ללא מע"מ','כולל מע"מ','ללא מע"מ','כולל מע"מ'].forEach((t,i)=>C(String.fromCharCode(71+i)+r,t,{font:{bold:true},fill:HEAD,h:'center'}));r++;
+  C(`A${r}`,'מס"ד',{...hb,fill:TOT});C(`B${r}`,'פרק',{...hb,fill:TOT});C(`C${r}`,'מס"ד שניוני',{...hb,fill:TOT});C(`D${r}`,'תאור',{...hb,fill:TOT});
+  ws.mergeCells(`G${r}:H${r}`);C(`G${r}`,'עלות פרויקטלית (PRICE)',{...hb,fill:TOT2});ws.mergeCells(`I${r}:J${r}`);C(`I${r}`,'עלות קבלנית (COST)',{...hb,fill:TOT});
+  C(`K${r}`,'הערות',{...hb,fill:TOT});C(`L${r}`,'',{fill:TOT});ws.getRow(r).height=30;r++;
+  [['ללא מע"מ',TOT2],['כולל מע"מ',TOT2],['ללא מע"מ',TOT],['כולל מע"מ',TOT]].forEach(([t,fc],i)=>C(String.fromCharCode(71+i)+r,t,{...hb,fill:fc}));C(`K${r}`,'',{fill:TOT});C(`L${r}`,'',{fill:TOT});ws.getRow(r).height=30;r++;
   const a=+P.area||0,dv=+P.devArea||0,dc=+P.devCost||900,bnm=1+(+P.bnm||15)/100;
-  const a0=r,A1=r,A2=r+1,A3=r+2,A4=r+3,A5=r+4,A6=r+5,A7=r+6;
+  const a0=r,A1=r,A2=r+1,A3=r+2,A4=r+3,A5=r+4,A6=r+5;
   const ratio=a?dv/a:0,p4=[a?totE/a:0,a?totI/a:0,a?sums.exec.e/a:0,a?sums.exec.i/a:0],d5=dc*ratio,d5i=d5*(1+vat);
+  const B=(v,fmt,fc,blue)=>({v,fmt,fc,blue});
   const L8=[
-    ['שטח הפרויקט עפ"י היתר הבניה (מ"ר)',{G:{formula:`E${areaRow}`,result:a}},'',],
-    ['שטח הפיתוח בפרויקט (מ"ר)',{G:dv||null},dv?'':'להשלמה'],
-    ['יחס שטח פיתוח/שטח בניה',{G:{formula:`IFERROR(G${A2}/G${A1},0)`,result:ratio}},''],
-    ['עלות למ"ר בינוי + פיתוח (₪/מ"ר)',{G:{formula:`IFERROR(G${prR}/G${A1},0)`,result:p4[0]},H:{formula:`IFERROR(H${prR}/G${A1},0)`,result:p4[1]},I:{formula:`IFERROR(G${xr}/G${A1},0)`,result:p4[2]},J:{formula:`IFERROR(H${xr}/G${A1},0)`,result:p4[3]}},'עלויות / שטח מבנה'],
-    ['עלות פיתוח המועמסת על 1 מ"ר בניה (₪/מ"ר)',{I:{formula:`${dc}*G${A3}`,result:d5},J:{formula:`I${A5}*${1+vat}`,result:d5i}},`הנחת עבודה - עלות מ"ר פיתוח ${dc} ₪/מ"ר`],
-    ['עלות למ"ר בינוי בסיסי (₪/מ"ר)',{I:{formula:`I${A4}-I${A5}`,result:p4[2]-d5},J:{formula:`J${A4}-J${A5}`,result:p4[3]-d5i}},'עפ"י חישוב'],
-    [`עלות למ"ר בינוי בסיסי בניכוי ב.נ.מ. ${Math.round((bnm-1)*100)}% (₪/מ"ר)`,{I:{formula:`I${A6}/${bnm}`,result:(p4[2]-d5)/bnm},J:{formula:`J${A6}/${bnm}`,result:(p4[3]-d5i)/bnm}},'עפ"י חישוב - נכון ליום אישור החשבון הסופי (לא מהוון)']];
-  L8.forEach(([t,vals,note],i)=>{C(`C${r}`,'8.'+(i+1),{h:'center',font:{bold:true}});ws.mergeCells(`D${r}:F${r}`);C(`D${r}`,t,{font:{bold:true}});
-    ['G','H','I','J'].forEach(c=>C(`${c}${r}`,vals[c]===undefined?null:vals[c],{fmt:i===2?'0.00':'#,##0',h:'center'}));C(`K${r}`,note);C(`L${r}`,'');ws.getRow(r).height=30;r++});
-  ws.mergeCells(`A${a0}:A${r-1}`);C(`A${a0}`,8,{h:'center',font:{bold:true}});ws.mergeCells(`B${a0}:B${r-1}`);C(`B${a0}`,'ניתוח נתונים - עלות מ"ר בניה בסיסי',{h:'center',font:{bold:true}});
+    ['שטח הפרויקט עפ"י היתר הבניה (מ"ר)',{span:B({formula:`E${areaRow}`,result:a},'#,##0',ROW)},''],
+    ['שטח הפיתוח בפרויקט (מ"ר)',{span:B(dv||null,'#,##0',ROW)},dv?'עפ"י חישוב':'להשלמה'],
+    ['יחס שטח פיתוח/שטח בניה',{span:B({formula:`IFERROR(G${A2}/G${A1},0)`,result:ratio},'0.00',ROW)},null],
+    ['עלות למ"ר בינוי + פיתוח (₪/מ"ר)',{G:B({formula:`IFERROR(G${prR}/G${A1},0)`,result:p4[0]},NUM,TOT2),H:B({formula:`IFERROR(H${prR}/G${A1},0)`,result:p4[1]},NUM,TOT2),I:B({formula:`IFERROR(G${xr}/G${A1},0)`,result:p4[2]},NUM,TOT,1),J:B({formula:`IFERROR(H${xr}/G${A1},0)`,result:p4[3]},NUM,TOT)},'עלויות ביצוע / שטח מבנה'],
+    ['עלות פיתוח המועמסת על 1 מ"ר בניה (₪/מ"ר)',{G:B(null,NUM,TOT2),H:B(null,NUM,TOT2),I:B({formula:`${dc}*G${A3}`,result:d5},NUM,TOT),J:B({formula:`I${A5}*${1+vat}`,result:d5i},NUM,TOT)},`הנחת עבודה - עלות מ"ר פיתוח ${dc} ₪/מ"ר`,1],
+    ['עלות למ"ר בינוי בסיסי (₪/מ"ר)',{G:B(null,NUM,TOT2),H:B(null,NUM,TOT2),I:B({formula:`I${A4}-I${A5}`,result:p4[2]-d5},NUM,TOT),J:B({formula:`J${A4}-J${A5}`,result:p4[3]-d5i},NUM,TOT)},'עפ"י חישוב'],
+    [`עלות למ"ר בינוי בסיסי בניכוי ב.נ.מ. ${Math.round((bnm-1)*100)}% (₪/מ"ר)`,{G:B(null,NUM,TOT2),H:B(null,NUM,TOT2),I:B({formula:`I${A6}/${bnm}`,result:(p4[2]-d5)/bnm},NUM,TOT,1),J:B({formula:`J${A6}/${bnm}`,result:(p4[3]-d5i)/bnm},NUM,TOT)},'עפ"י חישוב - נכון ליום אישור החשבון הסופי (לא מהוון)']];
+  L8.forEach(([t,vals,note,noteBlue],i)=>{const rb={font:{bold:true},fill:ROW};
+    C(`C${r}`,'8.'+(i+1),{h:'center',...rb});ws.mergeCells(`D${r}:F${r}`);C(`D${r}`,t,rb);
+    if(vals.span){ws.mergeCells(`G${r}:J${r}`);C(`G${r}`,vals.span.v,{fmt:vals.span.fmt,h:'center',font:{bold:true},fill:vals.span.fc})}
+    else ['G','H','I','J'].forEach(c=>{const x=vals[c];C(`${c}${r}`,x.v,{fmt:x.fmt,h:'center',font:{bold:true,...(x.blue?{color:{argb:BLUE}}:{})},fill:x.fc})});
+    if(note!==null)C(`K${r}`,note,{fill:ROW,h:'center',font:noteBlue?{color:{argb:BLUE}}:{}});C(`L${r}`,'',{fill:ROW});ws.getRow(r).height=30;r++});
+  ws.mergeCells(`K${A2}:K${A3}`);
+  ws.mergeCells(`A${a0}:A${r-1}`);C(`A${a0}`,8,{h:'center',font:{bold:true},fill:ROW});ws.mergeCells(`B${a0}:B${r-1}`);C(`B${a0}`,'ניתוח נתונים - עלות מ"ר בניה בסיסי',{h:'center',font:{bold:true},fill:ROW});
   ws.pageSetup.printArea=`A1:L${r-1}`;ws.pageSetup.printTitlesRow='5:5';
   /* detail sheet */
   const d=wb.addWorksheet('פירוט שורות מהדוח',{views:[{rightToLeft:true,state:'frozen',ySplit:3}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true},headerFooter:{oddFooter:'&C עמוד &P מתוך &N'}});
-  d.columns=[{width:6},{width:7},{width:36},{width:26},{width:18},{width:17},{width:17},{width:9},{width:11},{width:8},{width:34},{width:12}];
+  d.columns=[{width:6},{width:7},{width:36},{width:26},{width:18},{width:20},{width:20},{width:9},{width:11},{width:8},{width:34},{width:17}];
   const D=(a,v,s)=>{const c=d.getCell(a);c.value=v;c.font={name:FN,size:13,...(s&&s.font||{})};c.alignment={vertical:'middle',horizontal:(s&&s.h)||'right',wrapText:true};if(s&&s.fill)c.fill=fill(s.fill);if(s&&s.fmt)c.numFmt=s.fmt;c.border=box;return c};
   d.getCell('L1').value='עדכון אחרון: '+fmtDT(upd);d.getCell('L1').font={name:FN,size:13};
   d.mergeCells('A1:H1');d.getCell('A1').value=`פירוט שורות כפי שנקלטו מהחשבון הסופי - ${P.name||''}`;d.getCell('A1').font={name:FN,size:13,bold:true};
@@ -524,7 +535,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const hash=s=>{let h=2166136261;for(const c of String(s)){h^=c.codePointAt(0);h=Math.imul(h,16777619)>>>0}return 'k'+h.toString(36)};
 const DEFAULT_VAT=[{from:'2012-09-01',rate:17},{from:'2013-06-02',rate:18},{from:'2015-10-01',rate:17},{from:'2025-01-01',rate:18}];
 const FIELDS=[['num','מס\' פרויקט',0],['name','שם הפרויקט',1],['desc','תיאור הפרויקט (תכולה)',1,'ta'],['area','שטח בניה עפ"י היתר (מ"ר)',1,'num'],['devArea','שטח פיתוח (מ"ר)',0,'num'],['company','חברה מבצעת',1],['pm','מנהל פרויקט הנדסי',0],['finalDate','תאריך חשבון סופי',1,'date'],['deliveryDate','תאריך מסירה',1,'date'],['index','מדד תשומות הבנייה בתאריך החשבון',0,'num'],['devCost','עלות פיתוח למ"ר (הנחת עבודה)',0,'num'],['bnm','ב.נ.מ. לניכוי (%)',0,'num']];
-const S={view:'list',projects:[],P:null,sup:{},vat:DEFAULT_VAT,pages:[],tab:'read',grouped:true,open:{},db:null,sample:null,dl:null,q:'',zoom:1,pageSel:0,reading:false,undo:null,expGrouped:false,gen:{},tpl:[]};
+const S={view:'list',projects:[],P:null,sup:{},vat:DEFAULT_VAT,pages:[],tab:'read',grouped:true,open:{},db:null,sample:null,dl:null,q:'',zoom:1,pageSel:0,reading:false,undo:null,expGrouped:true,gen:{},tpl:[]};
 let saveT=null,saving=false,dirty=false;
 
 /* ---------- storage ---------- */
